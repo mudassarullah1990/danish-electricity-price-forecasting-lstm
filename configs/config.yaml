@@ -1,6 +1,7 @@
 defaults:
   - data: opsd
   - model: catboost
+  - preprocessing: lstm
   - _self_
 
 markets:

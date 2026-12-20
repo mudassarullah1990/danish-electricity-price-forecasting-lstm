@@ -1,0 +1,3 @@
+sequence_length: 168
+normalization: standard
+missing_value_policy: drop_sequence
