@@ -1,6 +1,6 @@
 [core]
-    remote = gdrive
-['remote "gdrive"']
-    url = gdrive://1oi3grsSEeAf9Bh5HcT0T-Om5SthWHQbH
-['remote "models"']
-    url = gdrive://1inYHOPZStl7kCOvoHX6BFIpqNuT0iTFW
+    remote = data_storage
+['remote "data_storage"']
+    url = storage/data
+['remote "model_storage"']
+    url = storage/models
