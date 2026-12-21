@@ -1,9 +1,17 @@
 """MLflow serving wrapper for ONNX electricity price forecasting."""
 
+from pathlib import Path
+
 import mlflow.pyfunc
 import numpy as np
 import onnxruntime as ort
 import pandas as pd
+from mlflow.models import infer_signature
+
+from danish_electricity_price_forecasting.tracking import (
+    configure_tracking,
+    log_configuration,
+)
 
 
 class ElectricityPriceServingModel(mlflow.pyfunc.PythonModel):
@@ -61,15 +69,6 @@ class ElectricityPriceServingModel(mlflow.pyfunc.PythonModel):
 
 def package_models(cfg) -> None:
     """Package trained ONNX models for MLflow serving."""
-    from pathlib import Path
-
-    from mlflow.models import infer_signature
-
-    from danish_electricity_price_forecasting.tracking import (
-        configure_tracking,
-        log_configuration,
-    )
-
     root = Path(__file__).resolve().parents[2]
     models_dir = root / cfg.model.output_dir / "models"
 

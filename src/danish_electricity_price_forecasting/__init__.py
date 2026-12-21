@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from danish-electricity-price-forecasting!")
+"""Danish electricity price forecasting with LSTM."""

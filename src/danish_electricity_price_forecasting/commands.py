@@ -1,6 +1,5 @@
 """Command-line interface for electricity price forecasting."""
 
-import subprocess
 from pathlib import Path
 
 import click
@@ -11,18 +10,6 @@ from danish_electricity_price_forecasting.export_onnx import export_models
 from danish_electricity_price_forecasting.lstm_pipeline import run_lstm_pipeline
 from danish_electricity_price_forecasting.predict import predict_day
 from danish_electricity_price_forecasting.serving import package_models
-
-
-def get_git_commit(project_root: Path) -> str:
-    """Return the current Git commit identifier."""
-    result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.strip()
 
 
 def calculate_metrics(actual, predicted) -> dict[str, float]:

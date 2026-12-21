@@ -27,7 +27,6 @@ pip-wheel-metadata/
 venv/
 env/
 ENV/
-.python-version
 
 # ============================================================
 # Python testing and coverage
@@ -113,15 +112,6 @@ data/processed/*
 outputs/*
 
 # Allow model directory and DVC tracking files.
-!outputs/models/
-outputs/models/*
-!outputs/models/*.dvc
-
-# ============================================================
-# CatBoost
-# ============================================================
-
-catboost_info/
 
 # ============================================================
 # MLflow

@@ -1,154 +1,211 @@
-# Day-Ahead Electricity Price Forecasting for Danish Markets
+# Day-Ahead Electricity Price Forecasting with LSTM
 
-An end-to-end MLOps project for forecasting hourly day-ahead electricity prices in Denmark's two bidding zones, DK_1 and DK_2, using classical machine learning.
-
-The project uses CatBoost regression and historical electricity prices, with reproducible data versioning, experiment tracking, configuration management, automated testing, and continuous integration.
+An end-to-end deep learning and MLOps project for forecasting hourly electricity prices in Denmark's two bidding zones, DK_1 and DK_2.
 
 ## 1. Project Overview
 
-Electricity prices vary throughout the day due to changes in demand, renewable generation, and market conditions. Accurate day-ahead price forecasts can support electricity trading, energy storage scheduling, and power system operation.
+Electricity prices vary throughout the day due to changes in demand,
+renewable generation, and market conditions. Accurate electricity
+price forecasts can support energy trading, battery storage scheduling,
+and power system operation.
 
-This project predicts 24 hourly electricity prices for the following UTC day in two Danish bidding zones:
+The objective is to predict 24 hourly electricity prices for the
+following UTC day using historical electricity prices.
+
+The project covers two Danish electricity markets:
 
 - DK_1: Western Denmark
 - DK_2: Eastern Denmark
 
-The main objective is to compare CatBoost regression with a simple previous-week price baseline.
+Separate LSTM models are trained for each market and compared against
+a previous-week price baseline.
+
+This project extends the previous classical machine learning
+implementation by introducing neural network training, ONNX export,
+and MLflow model serving.
 
 ## 2. Dataset
 
-**Source:** Open Power System Data (OPSD)
+- Source: Open Power System Data (OPSD)
+- Release: 2020-10-06
+- Frequency: Hourly
+- Original observations: 50,401
+- Period: December 2014 to September 2020
+- Target unit: EUR/MWh
 
-**Release:** 2020-10-06
+Public dataset:
 
-**Dataset:** Hourly time series, single-index format
-
-**Download:**
 https://data.open-power-system-data.org/time_series/2020-10-06/time_series_60min_singleindex.csv
 
-The source dataset contains approximately 50,401 hourly observations and includes electricity prices and other power system variables.
+Target columns:
 
-The project uses the hourly day-ahead price columns:
+- DK_1_price_day_ahead
+- DK_2_price_day_ahead
 
-- `DK_1_price_day_ahead`
-- `DK_2_price_day_ahead`
+The dataset is versioned using DVC. Missing or invalid sequences
+are excluded, while valid negative electricity prices are retained.
 
-Data is stored in:
-
-`data/raw/time_series_60min_singleindex.csv`
-
-The raw dataset is versioned using DVC, with Google Drive configured as remote storage.
-
-## 3. Machine Learning Approach
+## 3. Deep Learning Approach
 
 ### Baseline
 
-The baseline predicts the electricity price using the price observed at the same hour seven days earlier (168-hour lag).
+The baseline predicts each hourly electricity price using the price
+observed at the same hour seven days earlier.
 
-### Main Model
+### LSTM Model
 
-CatBoostRegressor is used to predict hourly electricity prices.
+The LSTM processes historical hourly electricity prices and predicts
+the next day's 24 hourly prices.
 
-Features include:
+| Parameter                  | Value            |
+| -------------------------- | ---------------- |
+| Historical sequence length | 168 hours        |
+| Input features             | 1                |
+| LSTM hidden size           | 64               |
+| LSTM layers                | 1                |
+| Forecast horizon           | 24 hours         |
+| Trainable parameters       | 18,712 per model |
+| Batch size                 | 32               |
+| Learning rate              | 0.001            |
+| Optimizer                  | Adam             |
+| Loss function              | MSE              |
+| Maximum epochs             | 50               |
+| Early stopping patience    | 10               |
+| Random seed                | 42               |
 
-- Hour of day
-- Day of week
-- Month
-- Day of year
-- Weekend indicator
-- Electricity price lagged by 48 hours
-- Electricity price lagged by 72 hours
-- Electricity price lagged by 168 hours
+Model architecture:
 
-Separate CatBoost models are trained for DK_1 and DK_2.
+    Historical prices (168 x 1)
+                |
+           LSTM (64)
+                |
+          Linear (24)
+                |
+       24 hourly forecasts
 
-### Data Splitting
+Training is implemented using PyTorch Lightning.
+Model selection is based on validation loss.
 
-The dataset is split chronologically, preserving complete UTC days:
+### Data Splitting and Normalization
 
-- Training: 70%
-- Validation: 15%
-- Testing: 15%
+The sequences are split chronologically.
 
-The validation set is used for model selection and early stopping. The held-out test set is used for final evaluation.
+| Dataset    | Sequences per market | Period                   |
+| ---------- | -------------------: | ------------------------ |
+| Training   |                 1430 | 2015-01-09 to 2019-01-09 |
+| Validation |                  306 | 2019-01-10 to 2019-11-19 |
+| Testing    |                  307 | 2019-11-20 to 2020-09-29 |
+
+Normalization parameters are fitted exclusively on the training inputs
+and applied to validation and test data.
+
+The forecast is issued at 12:00 UTC on the preceding day.
+Only historical input timestamps before the issuance time are used.
+
+The test set is reserved for final evaluation.
 
 ## 4. Project Structure
 
-```text
-danish-electricity-price-forecasting/
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── configs/
-│   ├── config.yaml
-│   ├── data/
-│   │   └── opsd.yaml
-│   └── model/
-│       └── catboost.yaml
-├── data/
-│   └── raw/
-├── outputs/
-│   ├── models/
-│   ├── plots/
-│   ├── predictions/
-│   └── results/
-├── src/
-│   └── danish_electricity_price_forecasting/
-│       ├── __init__.py
-│       ├── commands.py
-│       ├── data.py
-│       ├── evaluate.py
-│       ├── features.py
-│       ├── predict.py
-│       └── train.py
-├── tests/
-├── .pre-commit-config.yaml
-├── pyproject.toml
-├── README.md
-└── uv.lock
-```
+    danish-electricity-price-forecasting-lstm/
+    ├── .dvc/
+    ├── .github/workflows/
+    ├── configs/
+    │   ├── config.yaml
+    │   ├── data/opsd.yaml
+    │   ├── model/lstm.yaml
+    │   └── preprocessing/lstm.yaml
+    ├── data/raw/
+    ├── outputs/lstm/
+    ├── plots/
+    ├── src/danish_electricity_price_forecasting/
+    │   ├── commands.py
+    │   ├── data.py
+    │   ├── dataloaders.py
+    │   ├── export_onnx.py
+    │   ├── lstm_evaluate.py
+    │   ├── lstm_pipeline.py
+    │   ├── lstm_train.py
+    │   ├── model.py
+    │   ├── plots.py
+    │   ├── predict.py
+    │   ├── sequences.py
+    │   ├── serving.py
+    │   └── tracking.py
+    ├── tests/
+    ├── .pre-commit-config.yaml
+    ├── pyproject.toml
+    ├── README.md
+    └── uv.lock
+
+Generated datasets, model binaries, logs, and plots are excluded
+from Git.
 
 ## 5. Technology Stack
 
-| Component                | Technology             |
-| ------------------------ | ---------------------- |
-| Programming language     | Python 3.12            |
-| Package management       | uv                     |
-| Data processing          | pandas, NumPy          |
-| Machine learning         | CatBoost, scikit-learn |
-| Configuration management | Hydra                  |
-| Data versioning          | DVC                    |
-| Remote data storage      | Google Drive           |
-| Experiment tracking      | MLflow                 |
-| Code quality             | Ruff, pre-commit       |
-| Automated testing        | pytest                 |
-| Continuous integration   | GitHub Actions         |
-| Version control          | Git and GitHub         |
+| Component                 | Technology                 |
+| ------------------------- | -------------------------- |
+| Programming language      | Python 3.12                |
+| Package management        | uv                         |
+| Data processing           | pandas, NumPy              |
+| Deep learning             | PyTorch, PyTorch Lightning |
+| Configuration             | Hydra                      |
+| Data and model versioning | DVC                        |
+| Experiment tracking       | MLflow                     |
+| Evaluation                | scikit-learn               |
+| Visualization             | Matplotlib                 |
+| Model export              | ONNX                       |
+| Model inference           | ONNX Runtime               |
+| Model serving             | MLflow                     |
+| Code quality              | Ruff, pre-commit, Prettier |
+| Automated testing         | pytest                     |
+| Continuous integration    | GitHub Actions             |
 
 ## 6. Setup
+
+Prerequisites: Git and uv.
 
 Clone the repository:
 
 ```bash
-git clone https://github.com/mudassarullah1990/danish-electricity-price-forecasting.git
-cd danish-electricity-price-forecasting
+git clone https://github.com/mudassarullah1990/danish-electricity-price-forecasting-lstm.git
+cd danish-electricity-price-forecasting-lstm
 ```
 
-Install project dependencies:
+Install Python and locked dependencies:
 
 ```bash
+uv python install 3.12
 uv sync --locked --dev
+uv run pre-commit install
 ```
 
-Restore the versioned dataset:
+Verify the environment:
 
 ```bash
-uv run dvc pull
+uv lock --check
+uv run pytest -q
 ```
 
-**Note:** Access to the configured Google Drive DVC remote and its authentication credentials is required. The raw data can alternatively be downloaded from the public OPSD source above.
+### Data and Model Retrieval
 
-## 7. Train and Experiment Tracking
+Two separate local DVC remotes are configured:
+
+| Remote        | Location            | Purpose        |
+| ------------- | ------------------- | -------------- |
+| data_storage  | .dvc/storage/data   | Raw dataset    |
+| model_storage | .dvc/storage/models | Trained models |
+
+Both training and inference automatically attempt DVC data retrieval
+when the dataset is missing.
+
+If retrieval fails, the dataset is downloaded from the public OPSD
+source configured in configs/data/opsd.yaml.
+
+A fresh GitHub clone does not include the local DVC storage contents.
+Users without access to these artifacts should run training to
+recreate the models.
+
+## 7. Train
 
 Start the MLflow tracking server in a separate terminal:
 
@@ -156,165 +213,302 @@ Start the MLflow tracking server in a separate terminal:
 uv run mlflow server --host 127.0.0.1 --port 8080
 ```
 
-Run the training and final evaluation pipeline:
+Keep the server running and execute training from the project root
+in another terminal:
 
 ```bash
-uv run python -m danish_electricity_price_forecasting.commands
+uv run danish-electricity-price-forecasting train
 ```
 
-The pipeline:
+The training pipeline:
 
-1. Loads the Hydra configuration and OPSD dataset.
-2. Generates features for DK_1 and DK_2.
-3. Splits observations chronologically.
-4. Trains separate CatBoost models.
-5. Evaluates validation and test performance.
-6. Compares CatBoost against the previous-week baseline.
-7. Logs parameters, metrics, plots, and models to MLflow.
-8. Exports the final test results.
+1. Loads the Hydra configuration.
+2. Retrieves and processes the OPSD dataset.
+3. Creates chronological training, validation, and test sequences.
+4. Normalizes data using training statistics.
+5. Trains separate LSTM models for both markets.
+6. Selects the best checkpoints using validation loss.
+7. Evaluates the models against the previous-week baseline.
+8. Saves checkpoints, scalers, predictions, metrics, and plots.
+9. Records experiment results in MLflow.
 
-MLflow UI:
+Configuration overrides are supported through Hydra.
+
+Example CPU training:
+
+```bash
+uv run danish-electricity-price-forecasting train model.accelerator=cpu
+```
+
+Example short training run:
+
+```bash
+uv run danish-electricity-price-forecasting train \
+  'markets=[DK_1]' model.max_epochs=2 \
+  model.output_dir=outputs/lstm_smoke
+```
+
+The full training pipeline was validated on Apple Silicon using MPS.
+
+## 8. Experiment Tracking
+
+MLflow dashboard:
 
 http://127.0.0.1:8080
 
-## 8. Final Test Results
+Experiment name: danish-electricity-price-forecasting
 
-The final held-out test evaluation produced the following results.
+The training runs record:
 
-All errors are in EUR/MWh; lower values are better.
+- Model and preprocessing hyperparameters
+- Training and validation loss per epoch
+- Best validation loss
+- Test MAE and RMSE
+- Baseline MAE and RMSE
+- Git commit identifier
+- Training history CSV
+- Evaluation plots
+
+Three plots are generated for each market:
+
+- loss_curve.png
+- forecast_comparison.png
+- error_distribution.png
+
+Plots are saved locally under plots/DK_1 and plots/DK_2
+and uploaded to MLflow.
+
+## 9. Final Test Results
+
+Each market is evaluated on 307 held-out forecast days,
+corresponding to 7,368 hourly predictions.
+
+All errors are in EUR/MWh. Lower values are better.
 
 | Metric           |    DK_1 |    DK_2 |
 | ---------------- | ------: | ------: |
-| CatBoost MAE     |  9.3480 |  9.2518 |
-| Baseline MAE     | 10.4252 | 10.2843 |
-| CatBoost RMSE    | 12.6704 | 12.8311 |
-| Baseline RMSE    | 14.5724 | 14.7906 |
-| MAE improvement  |  10.33% |  10.04% |
-| RMSE improvement |  13.05% |  13.25% |
+| Baseline MAE     | 10.3922 | 10.3052 |
+| LSTM MAE         |  9.8897 | 10.0972 |
+| Baseline RMSE    | 14.5709 | 14.8403 |
+| LSTM RMSE        | 13.3218 | 13.4527 |
+| MAE improvement  |   4.84% |   2.02% |
+| RMSE improvement |   8.57% |   9.35% |
 
-CatBoost outperformed the previous-week baseline on both Danish markets.
+The LSTM outperformed the previous-week baseline on both markets.
 
-However, test errors were higher than validation errors, indicating that forecasting performance varied across the chronological evaluation periods.
+Training loss decreased by approximately 41% for both models.
 
-The test set was not used for model tuning.
+Detailed results are saved in:
 
-The detailed results are exported to:
+    outputs/lstm/results/test_metrics.csv
 
-`outputs/results/final_test_metrics.csv`
+These results were obtained using the default training configuration.
+Results may vary across hardware and software environments.
 
-## 9. Day-Ahead Price Prediction
+## 10. Infer
 
-The project includes a command-line inference module that loads the trained CatBoost models and generates 24 hourly predictions for a specified historical date.
+For REST API inference, see [MLflow Model Serving](#12-mlflow-model-serving).
 
-Example:
+Generate a historical 24-hour electricity price forecast:
 
 ```bash
-uv run python -m danish_electricity_price_forecasting.predict 2020-09-29
+uv run danish-electricity-price-forecasting infer 2020-09-29
 ```
 
-The example produces:
+The inference pipeline loads the trained checkpoints and scalers
+and automatically attempts to retrieve missing DVC artifacts.
 
-- 24 hourly forecasts for DK_1
-- 24 hourly forecasts for DK_2
-- UTC timestamps
-- Electricity price predictions in EUR/MWh
+The output contains 24 UTC timestamps and predicted prices for
+both Danish markets.
 
-The output is saved to:
+Output file:
 
-`outputs/predictions/day_ahead_forecast_2020-09-29.csv`
+    outputs/lstm/predictions/day_ahead_forecast_2020-09-29.csv
 
-The forecast is issued at 12:00 UTC on the preceding day.
+Training must be completed first if pretrained models are unavailable.
 
-The inference implementation checks that historical lagged prices are available before the configured issuance time.
+## 11. ONNX Export
 
-This is a historical forecasting demonstration, not a live market forecasting service.
+Export the trained models:
 
-## 10. Testing and Code Quality
+```bash
+uv run danish-electricity-price-forecasting export-onnx
+```
+
+The ONNX models are saved in:
+
+    outputs/lstm/models/DK_1/model.onnx
+    outputs/lstm/models/DK_2/model.onnx
+
+The exported models use ONNX opset 17.
+
+- Input shape: (1, 168, 1)
+- Output shape: (1, 24)
+- Input and output values are normalized.
+- The fitted scalers convert between normalized and actual prices.
+
+ONNX Runtime predictions were compared against PyTorch using
+historical data for the held-out forecast date 2020-09-29.
+
+| Market | Maximum absolute difference (EUR/MWh) |
+| ------ | ------------------------------------: |
+| DK_1   |                            0.00000343 |
+| DK_2   |                            0.00000374 |
+
+Both models passed numerical equivalence checks.
+
+## 12. MLflow Model Serving
+
+The MLflow serving wrapper combines normalization, ONNX inference,
+and inverse normalization.
+
+The REST API accepts 168 historical hourly prices in EUR/MWh
+and returns 24 forecast prices in EUR/MWh.
+
+### Package Models
+
+With the tracking server running, execute:
+
+```bash
+uv run danish-electricity-price-forecasting package-models
+```
+
+The command prints a model URI for each market.
+
+### Start Serving
+
+Replace the model URI below with the URI printed for DK_1:
+
+```bash
+export MLFLOW_TRACKING_URI=http://127.0.0.1:8080
+
+uv run mlflow models serve \
+  -m "models:/REPLACE_WITH_MODEL_ID" \
+  --host 127.0.0.1 \
+  --port 5001 \
+  --env-manager local
+```
+
+The DK_2 model can be served in a separate terminal using its own
+model URI and port 5002.
+
+Verify availability:
+
+```bash
+curl -i http://127.0.0.1:5001/ping
+```
+
+### REST API Prediction
+
+Run the following example in another terminal:
+
+```bash
+uv run python - <<'PY'
+import json
+from urllib.request import Request, urlopen
+
+payload = {
+    "dataframe_split": {
+        "columns": [f"price_{i:03d}" for i in range(168)],
+        "data": [[30.0] * 168],
+    }
+}
+
+request = Request(
+    "http://127.0.0.1:5001/invocations",
+    data=json.dumps(payload).encode("utf-8"),
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+
+with urlopen(request, timeout=60) as response:
+    print(response.status)
+    print(response.read().decode("utf-8"))
+PY
+```
+
+This example uses synthetic historical prices to demonstrate
+the API interface.
+
+Both market servers were also tested using actual historical
+electricity prices. Both returned HTTP 200 and 24 finite
+forecast prices matching PyTorch within numerical tolerance.
+
+## 13. DVC Artifact Storage
+
+After training and ONNX export, the local DVC storage can be updated:
+
+```bash
+mkdir -p .dvc/storage/data .dvc/storage/models
+
+uv run dvc add data/raw/time_series_60min_singleindex.csv
+uv run dvc push -r data_storage \
+  data/raw/time_series_60min_singleindex.csv.dvc
+
+uv run dvc add outputs/lstm/models
+uv run dvc push -r model_storage outputs/lstm/models.dvc
+```
+
+The model directory contains three artifacts per market:
+
+- best.ckpt
+- scaler.npz
+- model.onnx
+
+Only DVC metadata files are committed to Git.
+
+## 14. Testing and Code Quality
 
 Run automated tests:
 
 ```bash
-uv run pytest tests/ -v
+uv run pytest -q
 ```
 
-The project currently has 19 passing automated tests covering data processing, feature engineering, model training, evaluation, and metrics.
-
-Run pre-commit checks:
+Run all pre-commit checks:
 
 ```bash
 uv run pre-commit run --all-files
 ```
 
-Ruff is used for linting and code formatting.
+Run Ruff checks:
 
-## 11. Continuous Integration
+```bash
+uv run ruff check src tests
+uv run ruff format --check src tests
+```
 
-GitHub Actions automatically runs on pushes and pull requests targeting `main`.
+GitHub Actions is configured to run automated tests and
+pre-commit checks on pushes and pull requests targeting main.
 
-The workflow:
+## 15. Limitations
 
-1. Checks out the repository.
-2. Installs uv and Python 3.12.
-3. Installs locked project dependencies.
-4. Runs automated pytest tests.
-5. Runs pre-commit code quality checks.
+- The dataset contains historical electricity prices ending in 2020.
+- The project does not retrieve live electricity market prices.
+- The forecasting horizon uses 24 UTC hours rather than local
+  daylight-saving market delivery periods.
+- Operational price availability assumptions require verification
+  before real-world deployment.
+- The model uses historical prices only, without weather,
+  demand, or renewable generation forecasts.
+- Local DVC storage is not distributed through GitHub.
+- MLflow serving is demonstrated locally, not as a production service.
+- Only trusted serialized MLflow model packages should be loaded.
 
-The CI pipeline has completed successfully.
+## 16. Conclusion
 
-## 12. MLOps Reproducibility
+This project demonstrates an end-to-end neural network forecasting
+and MLOps workflow using PyTorch Lightning, Hydra, DVC, MLflow,
+ONNX, automated testing, and REST API model serving.
 
-The project implements:
+The LSTM achieved lower MAE and RMSE than the previous-week
+baseline in both Danish electricity markets.
 
-- Git for source code version control
-- DVC for dataset versioning
-- Google Drive for remote dataset storage
-- Hydra for configuration management
-- MLflow for experiment tracking and model artifacts
-- uv for reproducible dependency installation
-- pytest for automated testing
-- pre-commit for code quality enforcement
-- GitHub Actions for continuous integration
-
-The training pipeline records the Git commit identifier in MLflow to associate experiments with source code versions.
-
-### Automatic DVC Artifact Retrieval
-
-The project configures two DVC remotes:
-
-- `gdrive`: versioned OPSD dataset
-- `models`: trained CatBoost model files
-
-**Training:** If the raw dataset is missing, the training pipeline first attempts to restore it through DVC. If DVC retrieval fails, it automatically downloads the original dataset from the public OPSD source configured in `configs/data/opsd.yaml`.
-
-**Prediction:** The inference pipeline automatically attempts to restore missing datasets and trained CatBoost models through DVC. Unlike training, prediction does not currently implement the public OPSD fallback.
-
-**Authentication:** Google Drive DVC retrieval requires appropriate permissions and authentication. OAuth credentials are stored locally and are not committed to GitHub. Training can obtain the public OPSD dataset without Google Drive access, but downloading the pretrained models requires access to the model remote.
-
-Both retrieval paths have been tested successfully, with restored files verified against the originals using SHA-256 checksums.
-
-**Access requirements:** Google Drive DVC downloads require appropriate access permissions and authentication. Credentials are not included in the repository. Users without access can obtain the raw dataset from the public OPSD source linked in Section 2; trained models require access to the model remote or local retraining.
-
-## 13. Limitations and Future Improvements
-
-- The project uses historical OPSD data ending in 2020.
-- The current implementation does not retrieve live market prices.
-- The forecasting demonstration uses 24 UTC hours; Danish market delivery days can contain 23 or 25 local hours during daylight saving time transitions.
-- All feature availability assumptions should be independently audited against the operational day-ahead market publication schedule before deployment.
-- The current CatBoost model is trained on historical price and calendar features rather than future weather, demand, or renewable generation forecasts.
-- Further research could investigate additional market features, time-series cross-validation, and model performance under changing electricity market conditions.
-
-## 14. Conclusion
-
-This project demonstrates an end-to-end classical machine learning and MLOps workflow for Danish day-ahead electricity price forecasting.
-
-CatBoost achieved lower MAE and RMSE than the previous-week baseline in both DK_1 and DK_2 on the held-out test set.
-
-The project also demonstrates reproducible data management, experiment tracking, automated tests, continuous integration, and a working historical 24-hour prediction command.
+The trained models can be exported to ONNX and served through
+MLflow for reproducible historical electricity price forecasting.
 
 ## Author
 
 Mudassar Ullah
 
 MSc Artificial Intelligence — MIPT
-
-MLOps Course Project, Fall 2026
