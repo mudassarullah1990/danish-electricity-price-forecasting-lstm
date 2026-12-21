@@ -7,8 +7,10 @@ import click
 from hydra import compose, initialize_config_dir
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 
+from danish_electricity_price_forecasting.export_onnx import export_models
 from danish_electricity_price_forecasting.lstm_pipeline import run_lstm_pipeline
 from danish_electricity_price_forecasting.predict import predict_day
+from danish_electricity_price_forecasting.serving import package_models
 
 
 def get_git_commit(project_root: Path) -> str:
@@ -70,6 +72,22 @@ def infer(forecast_date, overrides) -> None:
     """Generate a 24-hour electricity price forecast."""
     cfg = load_config(overrides)
     predict_day(cfg, forecast_date.strftime("%Y-%m-%d"))
+
+
+@main.command("export-onnx")
+@click.argument("overrides", nargs=-1)
+def export_onnx(overrides) -> None:
+    """Export trained LSTM models to ONNX."""
+    cfg = load_config(overrides)
+    export_models(cfg)
+
+
+@main.command("package-models")
+@click.argument("overrides", nargs=-1)
+def package_models_command(overrides) -> None:
+    """Package trained ONNX models for MLflow serving."""
+    cfg = load_config(overrides)
+    package_models(cfg)
 
 
 if __name__ == "__main__":

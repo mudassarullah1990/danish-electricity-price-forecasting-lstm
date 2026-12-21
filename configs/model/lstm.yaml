@@ -22,3 +22,8 @@ baseline_lag_hours: 168
 output_dir: outputs/lstm
 
 dvc_remote: model_storage
+
+onnx:
+  opset_version: 17
+  input_name: historical_prices
+  output_name: predicted_prices
