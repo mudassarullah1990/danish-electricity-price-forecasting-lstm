@@ -171,3 +171,6 @@ temp/
 !outputs/lstm/
 outputs/lstm/*
 !outputs/lstm/models.dvc
+
+# Generated evaluation plots
+/plots/
