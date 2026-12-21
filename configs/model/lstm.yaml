@@ -1,0 +1,22 @@
+name: lstm
+
+input_size: 1
+hidden_size: 64
+num_layers: 1
+output_size: ${forecast.horizon_hours}
+
+batch_size: 32
+learning_rate: 0.001
+max_epochs: 50
+early_stopping_patience: 10
+
+loss_function: mse
+optimizer: adam
+
+accelerator: auto
+devices: 1
+num_workers: 0
+random_seed: ${random_seed}
+
+baseline_lag_hours: 168
+output_dir: outputs/lstm

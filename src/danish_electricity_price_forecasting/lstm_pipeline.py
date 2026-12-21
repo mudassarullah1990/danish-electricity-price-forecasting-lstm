@@ -1,0 +1,120 @@
+"""Integrated LSTM training and evaluation pipeline."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from danish_electricity_price_forecasting.data import load_data
+from danish_electricity_price_forecasting.dataloaders import create_dataloaders
+from danish_electricity_price_forecasting.lstm_evaluate import (
+    evaluate_baseline,
+    evaluate_lstm,
+)
+from danish_electricity_price_forecasting.lstm_train import train_lstm
+from danish_electricity_price_forecasting.sequences import (
+    create_sequences,
+    normalize_sequences,
+    split_sequences,
+)
+
+
+def run_lstm_pipeline(cfg) -> pd.DataFrame:
+    """Train and evaluate LSTM models for configured markets."""
+    df = load_data(Path(cfg.data.raw_path))
+    output_dir = Path(cfg.model.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    results = []
+
+    for market in cfg.markets:
+        print(f"\n===== TRAINING {market} =====")
+
+        X, y, dates = create_sequences(
+            df,
+            market,
+            sequence_length=cfg.preprocessing.sequence_length,
+            horizon_hours=cfg.forecast.horizon_hours,
+            issue_hour_utc=cfg.forecast.issue_hour_utc,
+        )
+
+        splits = split_sequences(
+            X,
+            y,
+            dates,
+            train_ratio=cfg.split.train_ratio,
+            validation_ratio=cfg.split.validation_ratio,
+        )
+
+        normalized, scaler = normalize_sequences(splits)
+
+        loaders = create_dataloaders(
+            normalized,
+            batch_size=cfg.model.batch_size,
+            num_workers=cfg.model.num_workers,
+        )
+
+        model, trainer = train_lstm(
+            loaders,
+            cfg.model,
+            market,
+            output_dir,
+        )
+
+        metrics, predicted, actual = evaluate_lstm(
+            model,
+            loaders["test"],
+            scaler,
+        )
+
+        test_dates = splits["test"][2]
+
+        baseline_metrics, baseline = evaluate_baseline(
+            df,
+            market,
+            test_dates,
+            actual,
+            horizon_hours=cfg.forecast.horizon_hours,
+            lag_hours=cfg.model.baseline_lag_hours,
+        )
+
+        model_dir = output_dir / "models" / market
+        model_dir.mkdir(parents=True, exist_ok=True)
+
+        np.savez(
+            model_dir / "scaler.npz",
+            mean=scaler.mean_,
+            scale=scaler.scale_,
+        )
+
+        results_dir = output_dir / "results"
+        results_dir.mkdir(parents=True, exist_ok=True)
+
+        np.savez(
+            results_dir / f"{market}_predictions.npz",
+            predicted=predicted,
+            actual=actual,
+            baseline=baseline,
+            dates=test_dates.astype(str).to_numpy(dtype=str),
+        )
+
+        result = {
+            "market": market,
+            "test_samples": len(test_dates),
+            "baseline_mae": baseline_metrics["mae"],
+            "baseline_rmse": baseline_metrics["rmse"],
+            "lstm_mae": metrics["mae"],
+            "lstm_rmse": metrics["rmse"],
+            "epochs_completed": trainer.current_epoch,
+        }
+
+        results.append(result)
+        print(result)
+
+    results_df = pd.DataFrame(results)
+    results_df.to_csv(
+        output_dir / "results" / "test_metrics.csv",
+        index=False,
+    )
+
+    return results_df
