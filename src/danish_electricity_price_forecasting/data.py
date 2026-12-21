@@ -1,24 +1,69 @@
+"""Dataset retrieval and loading utilities."""
+
+import shutil
+import subprocess
+import sys
 from pathlib import Path
-from urllib.request import urlretrieve
+from urllib.request import urlopen
 
 import pandas as pd
 
-DATA_URL = (
-    "https://data.open-power-system-data.org/time_series/"
-    "2020-10-06/time_series_60min_singleindex.csv"
-)
 
+def download_data(
+    project_root: Path,
+    raw_path: str,
+    source_url: str,
+    dvc_remote: str,
+) -> Path:
+    """Retrieve data using DVC or the public OPSD source."""
+    data_path = project_root / raw_path
 
-def download_data(destination: Path) -> Path:
-    """Download the OPSD dataset if it is not already available."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    if data_path.is_file():
+        print(f"Dataset already available: {data_path}")
+        return data_path
 
-    if not destination.is_file():
-        print("Downloading OPSD electricity dataset...")
-        urlretrieve(DATA_URL, destination)
-        print(f"Dataset downloaded to {destination}")
+    data_path.parent.mkdir(parents=True, exist_ok=True)
+    dvc_file = data_path.with_name(data_path.name + ".dvc")
 
-    return destination
+    print("Attempting DVC data retrieval...")
+
+    try:
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "dvc",
+                "pull",
+                str(dvc_file.relative_to(project_root)),
+                "-r",
+                dvc_remote,
+            ],
+            cwd=project_root,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        print(f"DVC retrieval unavailable: {exc}")
+
+    if not data_path.is_file():
+        print("Downloading dataset from public OPSD source...")
+        temporary_path = data_path.with_name(data_path.name + ".part")
+
+        try:
+            with (
+                urlopen(source_url, timeout=60) as response,
+                temporary_path.open("wb") as destination,
+            ):
+                shutil.copyfileobj(response, destination)
+
+            temporary_path.replace(data_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
+    if not data_path.is_file():
+        raise FileNotFoundError(f"Dataset not found: {data_path}")
+
+    print(f"Dataset available: {data_path}")
+    return data_path
 
 
 def load_data(csv_path: Path) -> pd.DataFrame:

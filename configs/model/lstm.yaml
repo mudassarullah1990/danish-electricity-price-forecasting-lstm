@@ -20,3 +20,5 @@ random_seed: ${random_seed}
 
 baseline_lag_hours: 168
 output_dir: outputs/lstm
+
+dvc_remote: model_storage

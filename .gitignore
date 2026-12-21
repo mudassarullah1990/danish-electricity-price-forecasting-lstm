@@ -166,3 +166,8 @@ temp/
 # tests/
 # .dvc/config
 # *.dvc
+
+# LSTM model DVC metadata
+!outputs/lstm/
+outputs/lstm/*
+!outputs/lstm/models.dvc

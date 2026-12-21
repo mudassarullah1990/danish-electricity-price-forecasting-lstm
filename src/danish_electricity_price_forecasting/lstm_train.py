@@ -34,6 +34,7 @@ def train_lstm(
         monitor="val_loss",
         mode="min",
         save_top_k=1,
+        enable_version_counter=False,
     )
 
     early_stopping = EarlyStopping(

@@ -1,6 +1,6 @@
 defaults:
   - data: opsd
-  - model: catboost
+  - model: lstm
   - preprocessing: lstm
   - _self_
 

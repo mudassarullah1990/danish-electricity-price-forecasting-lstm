@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from danish_electricity_price_forecasting.data import load_data
+from danish_electricity_price_forecasting.data import download_data, load_data
 from danish_electricity_price_forecasting.dataloaders import create_dataloaders
 from danish_electricity_price_forecasting.lstm_evaluate import (
     evaluate_baseline,
@@ -21,8 +21,17 @@ from danish_electricity_price_forecasting.sequences import (
 
 def run_lstm_pipeline(cfg) -> pd.DataFrame:
     """Train and evaluate LSTM models for configured markets."""
-    df = load_data(Path(cfg.data.raw_path))
-    output_dir = Path(cfg.model.output_dir)
+    project_root = Path(__file__).resolve().parents[2]
+
+    data_path = download_data(
+        project_root=project_root,
+        raw_path=cfg.data.raw_path,
+        source_url=cfg.data.source_url,
+        dvc_remote=cfg.data.dvc_remote,
+    )
+
+    df = load_data(data_path)
+    output_dir = project_root / cfg.model.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
     results = []

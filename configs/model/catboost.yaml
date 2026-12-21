@@ -1,9 +1,0 @@
-name: catboost
-
-iterations: 500
-learning_rate: 0.05
-depth: 6
-loss_function: RMSE
-eval_metric: RMSE
-early_stopping_rounds: 50
-random_seed: ${random_seed}
